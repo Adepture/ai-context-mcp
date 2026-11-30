@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <AssemblyName>contextmcp</AssemblyName>
+    <RootNamespace>ContextMcp</RootNamespace>
+    <Version>0.1.0-preview.1</Version>
+
+    <!-- AOT / trimming: JsonNode only, no reflection serialization -->
+    <IsAotCompatible>true</IsAotCompatible>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+
+    <!-- NuGet tool package (dnx Adepture.ContextMcp) -->
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>contextmcp</ToolCommandName>
+    <PackageId>Adepture.ContextMcp</PackageId>
+    <PackageType>McpServer</PackageType>
+    <Authors>Adepture</Authors>
+    <Description>One shared context store for every AI app: plain Markdown in Git, an MCP server, and KeePassXC secrets.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/Adepture/ContextMcp</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Adepture/ContextMcp</RepositoryUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>mcp;ai;context;memory;agents</PackageTags>
+  </PropertyGroup>
+
+  <!-- RID-specific AOT tool packages are produced in CI: dotnet pack -p:PublishAot=true -r <rid> -->
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\**\*" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <None Include=".mcp\server.json" Pack="true" PackagePath="\.mcp\" />
+  </ItemGroup>
+
+</Project>

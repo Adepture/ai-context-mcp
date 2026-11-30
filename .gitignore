@@ -1,0 +1,13 @@
+bin/
+obj/
+artifacts/
+*.user
+.vs/
+.idea/
+node_modules/
+npm/dist/
+# never commit vaults, key files, or real context
+*.kdbx
+*.keyx
+variables.local.md
+*.private.md

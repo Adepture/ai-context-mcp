@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build
+        run: dotnet build src/ContextMcp -c Release
+
+      - name: Unit tests
+        run: dotnet run --project tests/ContextMcp.Tests -c Release
+
+      - name: Smoke test (end to end over MCP stdio)
+        shell: bash
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@example.com
+          BIN=src/ContextMcp/bin/Release/net10.0/contextmcp
+          [ "$RUNNER_OS" = "Windows" ] && BIN="$BIN.exe"
+          python tests/smoke/smoke.py "$BIN"
+
+      - name: Native AOT publish check
+        run: dotnet publish src/ContextMcp -c Release -p:PublishAot=true -o aot-out

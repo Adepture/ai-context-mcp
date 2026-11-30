@@ -1,0 +1,20 @@
+{
+  "name": "@adepture/contextmcp",
+  "version": "0.1.0-preview.1",
+  "description": "One shared context store for every AI app: plain Markdown in Git, an MCP server, and KeePassXC secrets.",
+  "license": "MIT",
+  "homepage": "https://github.com/Adepture/ContextMcp",
+  "repository": { "type": "git", "url": "git+https://github.com/Adepture/ContextMcp.git" },
+  "keywords": ["mcp", "ai", "context", "memory", "agents", "claude", "cursor"],
+  "bin": { "contextmcp": "bin/contextmcp.js" },
+  "files": ["bin/", "README.md"],
+  "engines": { "node": ">=18" },
+  "optionalDependencies": {
+    "@adepture/contextmcp-win32-x64": "0.1.0-preview.1",
+    "@adepture/contextmcp-win32-arm64": "0.1.0-preview.1",
+    "@adepture/contextmcp-darwin-x64": "0.1.0-preview.1",
+    "@adepture/contextmcp-darwin-arm64": "0.1.0-preview.1",
+    "@adepture/contextmcp-linux-x64": "0.1.0-preview.1",
+    "@adepture/contextmcp-linux-arm64": "0.1.0-preview.1"
+  }
+}

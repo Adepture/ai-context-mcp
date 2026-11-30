@@ -1,0 +1,120 @@
+name: Release
+
+# Push a tag like v0.1.0-preview.1 to build native binaries for every platform and publish to
+# GitHub Releases, npm (@adepture/contextmcp) and NuGet (Adepture.ContextMcp).
+#
+# Required repository secrets:
+#   NPM_TOKEN      - npm automation token with publish rights to the @adepture scope
+#                    (or remove it and configure npm trusted publishing for this workflow)
+#   NUGET_API_KEY  - NuGet.org API key scoped to Adepture.* packages
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  id-token: write   # npm provenance
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: win-x64,     os: windows-latest }
+          - { rid: win-arm64,   os: windows-11-arm }
+          - { rid: linux-x64,   os: ubuntu-latest }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
+          - { rid: osx-arm64,   os: macos-latest }
+          - { rid: osx-x64,     os: macos-latest }   # cross-compiled from Apple Silicon
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Version from tag
+        shell: bash
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - name: Publish native binary
+        run: dotnet publish src/ContextMcp -c Release -r ${{ matrix.rid }} -p:PublishAot=true -p:Version=${{ env.VERSION }} -o out/${{ matrix.rid }}
+
+      - name: Pack RID-specific NuGet tool package
+        run: dotnet pack src/ContextMcp -c Release -r ${{ matrix.rid }} -p:PublishAot=true -p:Version=${{ env.VERSION }} -p:RuntimeIdentifiers=win-x64%3Bwin-arm64%3Blinux-x64%3Blinux-arm64%3Bosx-x64%3Bosx-arm64 -o nupkg
+
+      - name: Keep only the executable
+        shell: bash
+        run: |
+          cd out/${{ matrix.rid }}
+          find . -type f ! -name 'contextmcp' ! -name 'contextmcp.exe' -delete
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.rid }}
+          path: out/${{ matrix.rid }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nupkg-${{ matrix.rid }}
+          path: nupkg/*.nupkg
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - name: Version from tag
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Arrange binaries
+        run: |
+          mkdir -p bins release
+          for d in artifacts/bin-*; do
+            rid="${d#artifacts/bin-}"
+            mkdir -p "bins/$rid" && cp -r "$d"/. "bins/$rid/"
+            chmod +x "bins/$rid/contextmcp" 2>/dev/null || true
+            if [[ "$rid" == win-* ]]; then
+              (cd "bins/$rid" && zip -q "../../release/contextmcp-$rid.zip" contextmcp.exe)
+            else
+              tar -czf "release/contextmcp-$rid.tar.gz" -C "bins/$rid" contextmcp
+            fi
+          done
+          (cd release && sha256sum * > SHA256SUMS.txt)
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PRE=""; [[ "$VERSION" == *-* ]] && PRE="--prerelease"
+          gh release create "$GITHUB_REF_NAME" release/* --title "$GITHUB_REF_NAME" --generate-notes $PRE
+
+      - name: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          node npm/build.mjs "$VERSION" bins
+          TAG=latest; [[ "$VERSION" == *-* ]] && TAG=next
+          for p in npm/dist/contextmcp-*; do (cd "$p" && npm publish --access public --provenance --tag $TAG); done
+          (cd npm/dist/contextmcp && npm publish --access public --provenance --tag $TAG)
+
+      - name: NuGet pointer package
+        run: dotnet pack src/ContextMcp -c Release -p:Version=$VERSION -p:RuntimeIdentifiers="win-x64;win-arm64;linux-x64;linux-arm64;osx-x64;osx-arm64" -p:PublishAot=true -o nupkg
+
+      - name: NuGet publish
+        run: |
+          find artifacts -name '*.nupkg' -exec cp {} nupkg/ \;
+          dotnet nuget push "nupkg/*.nupkg" --api-key "${{ secrets.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate

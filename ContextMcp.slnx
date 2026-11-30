@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ContextMcp/ContextMcp.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ContextMcp.Tests/ContextMcp.Tests.csproj" />
+  </Folder>
+</Solution>

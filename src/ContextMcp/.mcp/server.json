@@ -1,0 +1,19 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+  "name": "io.github.adepture/contextmcp",
+  "description": "One shared context store for every AI app: Markdown in Git, scopes, safe saves, KeePassXC secrets.",
+  "version": "0.1.0-preview.1",
+  "packages": [
+    {
+      "registryType": "nuget",
+      "identifier": "Adepture.ContextMcp",
+      "version": "0.1.0-preview.1",
+      "transport": { "type": "stdio" },
+      "packageArguments": [
+        { "type": "positional", "value": "serve" },
+        { "type": "named", "name": "--client", "value": "{client}", "variables": { "client": { "description": "Name of the AI app, used as the Git commit author", "default": "mcp-client" } } }
+      ]
+    }
+  ],
+  "repository": { "url": "https://github.com/Adepture/ContextMcp", "source": "github" }
+}
