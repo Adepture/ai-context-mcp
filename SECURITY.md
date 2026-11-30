@@ -4,7 +4,7 @@ ContextMcp reads personal context and, optionally, secrets from KeePassXC vaults
 report vulnerabilities privately.
 
 **Report:** use GitHub's private vulnerability reporting (Security tab → "Report a
-vulnerability") on `Adepture/ContextMcp`. Do not open a public issue.
+vulnerability") on `Adepture/ai-context-mcp`. Do not open a public issue.
 
 Include the version, OS, steps to reproduce, and the impact. You'll get an acknowledgement
 within 7 days.

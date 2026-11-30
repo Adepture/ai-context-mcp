@@ -96,7 +96,7 @@ values anywhere. Secrets aren't available to remote agents.
 
 ## Install and distribution
 
-- One repo (`Adepture/ContextMcp`), built by GitHub Actions into Native AOT binaries for
+- One repo (`Adepture/ai-context-mcp`), built by GitHub Actions into Native AOT binaries for
   Windows, macOS and Linux (x64/arm64). Published to GitHub Releases, npm
   (`@adepture/contextmcp`) and NuGet (`Adepture.ContextMcp`, via `dnx`).
 - User prompt to any agent: **"Download and implement ContextMcp from npm."** The README tells

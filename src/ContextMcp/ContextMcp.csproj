@@ -22,8 +22,8 @@
     <Authors>Adepture</Authors>
     <Description>One shared context store for every AI app: plain Markdown in Git, an MCP server, and KeePassXC secrets.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageProjectUrl>https://github.com/Adepture/ContextMcp</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/Adepture/ContextMcp</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/Adepture/ai-context-mcp</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Adepture/ai-context-mcp</RepositoryUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>mcp;ai;context;memory;agents</PackageTags>
   </PropertyGroup>

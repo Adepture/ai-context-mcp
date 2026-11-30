@@ -15,7 +15,7 @@ Tell any AI agent that can run commands on your computer:
 
 > Download and implement ContextMcp from npm.
 
-(Or "from NuGet", or "from https://github.com/Adepture/ContextMcp".) The agent runs the
+(Or "from NuGet", or "from https://github.com/Adepture/ai-context-mcp".) The agent runs the
 guide, asks you a few questions, and sets everything up.
 
 Manual:
