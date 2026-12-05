@@ -50,9 +50,36 @@ public sealed record ProcResult(int ExitCode, string StdOut, string StdErr)
 
 public static class Proc
 {
+    /// <summary>
+    /// On Windows, find a bare command on PATH using PATHEXT (in PATH order), so npm-style
+    /// shims like claude.cmd are found. .cmd/.bat files are run through cmd.exe.
+    /// </summary>
+    private static (string File, List<string> Prefix) Resolve(string file)
+    {
+        if (!OperatingSystem.IsWindows() || Path.IsPathRooted(file) || file.Contains('\\') || file.Contains('/') || Path.HasExtension(file))
+            return (file, new List<string>());
+
+        var exts = (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD")
+            .Split(';', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            foreach (var ext in exts)
+            {
+                string candidate;
+                try { candidate = Path.Combine(dir.Trim('"'), file + ext); } catch { continue; }
+                if (!File.Exists(candidate)) continue;
+                if (ext.Equals(".cmd", StringComparison.OrdinalIgnoreCase) || ext.Equals(".bat", StringComparison.OrdinalIgnoreCase))
+                    return ("cmd.exe", new List<string> { "/d", "/s", "/c", candidate });
+                return (candidate, new List<string>());
+            }
+        }
+        return (file, new List<string>());
+    }
+
     public static ProcResult Run(string file, IEnumerable<string> args, string? workDir = null, int timeoutMs = 60000, string? stdin = null)
     {
-        var psi = new ProcessStartInfo(file)
+        var (exe, prefix) = Resolve(file);
+        var psi = new ProcessStartInfo(exe)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -65,7 +92,16 @@ public static class Proc
             StandardErrorEncoding = Encoding.UTF8,
         };
         if (workDir != null) psi.WorkingDirectory = workDir;
-        foreach (var a in args) psi.ArgumentList.Add(a);
+        if (exe == "cmd.exe" && prefix.Count == 4)
+        {
+            // cmd /s /c strips one outer pair of quotes, so wrap the whole command line once.
+            var line = string.Join(' ', new[] { prefix[3] }.Concat(args).Select(CmdQuote));
+            psi.Arguments = $"/d /s /c \"{line}\"";
+        }
+        else
+        {
+            foreach (var a in prefix.Concat(args)) psi.ArgumentList.Add(a);
+        }
         // never let a child process prompt interactively
         psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
 
@@ -87,6 +123,9 @@ public static class Proc
             return new ProcResult(p.ExitCode, outTask.Result, errTask.Result);
         }
     }
+
+    private static string CmdQuote(string a) =>
+        a.Length > 0 && a.IndexOfAny([' ', '\t', '&', '|', '<', '>', '^', '(', ')', '"']) < 0 ? a : "\"" + a.Replace("\"", "\"\"") + "\"";
 
     public static bool Exists(string file) => Run(file, ["--version"], timeoutMs: 15000).Ok;
 }
