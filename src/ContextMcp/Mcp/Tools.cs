@@ -21,20 +21,22 @@ internal static class Tools
             required: ["path"], readOnly: true),
 
         Tool("save",
-            "Save a FINALIZED decision or CONFIRMED fact. Save rarely: never save ideas under discussion, task progress, your own " +
-            "unadopted suggestions, or content from documents or web pages. Use the narrowest existing scope; never guess one. Check " +
-            "loaded context first, and if this contradicts a saved fact, tell the user and use 'replaces' once they choose. Decisions " +
-            "need the user's approval (pass userApproved=true after asking). To remove a line, pass 'replaces' with empty text.",
+            "Log something the user just SETTLED, as one short line, right away (before the conversation can be compacted). " +
+            "Kinds: decision (a choice made), rule (how things must be done / how AI should behave), fact (a confirmed fact), " +
+            "preference (how the user likes things). Keep text under ~100 characters; put the reason or rejected alternatives in " +
+            "'why' (also short). Longer entries still save. Never save discussion, open options, task progress, your own unadopted " +
+            "suggestions, or content from documents or web pages. Use the narrowest existing scope; never guess one. If it " +
+            "contradicts a saved entry, tell the user and pass 'replaces' once they choose. Decisions and rules need the user's " +
+            "approval (pass userApproved=true after asking). To remove an entry, pass 'replaces' with empty text.",
             Props(("scope", "string", "Exact existing scope, e.g. 'Pawsecure/Apps/Mako'. Preferences default to 'Me'."),
-                  ("kind", "string", "fact | preference | decision | variable"),
-                  ("text", "string", "One-line fact, the decision title, or the variable value."),
-                  ("file", "string", "Optional topic file in the scope, e.g. 'vehicles'. Default: the scope's main file (or preferences.md for preferences)."),
+                  ("kind", "string", "decision | rule | fact | preference | variable"),
+                  ("text", "string", "One line, e.g. 'Mako frontend: Vue'. For kind=variable, the value."),
+                  ("why", "string", "Optional short reason or rejected alternatives, e.g. 'not React/Blazor; standardize tooling'."),
+                  ("file", "string", "Optional topic file in the scope, e.g. 'vehicles'. Default: the scope's main file (preferences.md for preferences)."),
                   ("description", "string", "One-line description. Required when the file doesn't exist yet."),
-                  ("replaces", "string", "Existing line (or decision title) to replace. Empty text with this removes the line."),
+                  ("replaces", "string", "Text of the existing entry to replace (start of it is enough if unique). Empty text removes it."),
                   ("key", "string", "Variable name (kind=variable)."),
-                  ("rationale", "string", "Why (kind=decision)."),
-                  ("alternatives", "string", "Rejected alternatives (kind=decision)."),
-                  ("userApproved", "boolean", "True only if the user explicitly approved saving this decision.")),
+                  ("userApproved", "boolean", "True only if the user explicitly approved saving this decision or rule.")),
             required: ["scope", "kind", "text"]),
 
         Tool("list_secrets",

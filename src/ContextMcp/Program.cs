@@ -48,6 +48,9 @@ public static class Program
                     }
                     return Connect.Run(app, args.Get("scopes"));
 
+                case "hook":
+                    return Hook(args);
+
                 case "bootstrap":
                     Console.WriteLine(Connect.Bootstrap());
                     return 0;
@@ -135,6 +138,34 @@ public static class Program
             return 0;
         }
         Console.WriteLine(Res.Get("guide.md"));
+        return 0;
+    }
+
+    /// <summary>
+    /// Output for an app's session-start hook (Claude Code adds stdout to the model's context).
+    /// Never fails loudly: a broken hook must not block a session.
+    /// </summary>
+    private static int Hook(Args args)
+    {
+        try
+        {
+            var root = args.Get("root") ?? MachineConfig.Load()?.ContextRoot;
+            if (root == null) return 0;
+            var store = new ContextStore(root);
+            if (!store.IsValidRoot()) return 0;
+            if (store.IndexIsStale())
+                using (StoreLock.Acquire(store.Root)) store.Reindex();
+
+            var source = args.Get("source") ?? "startup";
+            Console.WriteLine(source == "compact"
+                ? "[ContextMcp] The conversation was just compacted. Settled decisions, rules and facts are saved in the context store; "
+                  + "they outrank the summary. For the scope you're working in, call get_context(scope) (or read its scope.md) now."
+                : "[ContextMcp] The user's shared context store is below. Follow the preferences. When the user settles something, "
+                  + "save it immediately as one short line with the context server's save tool (rules: HOW-IT-WORKS.md).");
+            Console.WriteLine();
+            Console.WriteLine(File.ReadAllText(Path.Combine(store.Root, ContextStore.GeneratedContext)));
+        }
+        catch { }
         return 0;
     }
 

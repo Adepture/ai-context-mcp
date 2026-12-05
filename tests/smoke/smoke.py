@@ -5,7 +5,7 @@ End-to-end smoke test for the contextmcp binary.
 
 Uses a temporary HOME, config dir, install dir and context root. Never touches real files.
 """
-import json, os, shutil, subprocess, sys, tempfile, threading
+import json, os, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -23,8 +23,10 @@ os.environ.update(env)
 ROOT = tmp / "Context"
 failures = []
 
+_t0 = time.time()
+
 def check(cond, what):
-    print(("  ok   " if cond else "  FAIL ") + what)
+    print(("  ok   " if cond else "  FAIL ") + what + f"  ({time.time() - _t0:.1f}s)")
     if not cond: failures.append(what)
 
 def run(*args, cwd=None):
@@ -43,18 +45,37 @@ check(r.returncode == 0, "setup succeeds")
 check((ROOT / "scope.md").exists() and (ROOT / "CONTEXT.md").exists() and (ROOT / "HOW-IT-WORKS.md").exists(), "root files created")
 check(run("setup", "--root", str(tmp / "Other"), "--name", "X").returncode == 2, "second setup refused")
 check("already installed" in run("guide").stdout, "guide detects existing install")
-installed = json.loads((tmp / "cfg" / "config.json").read_text())["binary"]
+installed = json.loads((tmp / "cfg" / "config.json").read_text(encoding="utf-8"))["binary"]
 check(Path(installed).exists(), "binary installed to per-user dir")
 
 print("connect")
+fakebin = tmp / "fakebin"; fakebin.mkdir()
+claude_log = tmp / "claude-cli.log"
+if os.name == "nt":
+    (fakebin / "claude.cmd").write_text(f"@echo %* >> \"{claude_log}\"\r\n@exit /b 0\r\n")
+else:
+    (fakebin / "claude").write_text(f"#!/bin/sh\necho \"$@\" >> '{claude_log}'\n")
+    (fakebin / "claude").chmod(0o755)
+env["PATH"] = str(fakebin) + os.pathsep + env["PATH"]
+check(run("connect", "--app", "claude-code").returncode == 0, "connect claude-code (fake CLI)")
+check("mcp add --scope user context" in claude_log.read_text(encoding="utf-8"), "claude mcp add called")
+cs = json.loads((tmp / "home" / ".claude" / "settings.json").read_text(encoding="utf-8"))
+matchers = sorted(h["matcher"] for h in cs["hooks"]["SessionStart"])
+check(matchers == ["compact", "startup"], "session-start hooks for startup and compact")
+run("connect", "--app", "claude-code")
+cs = json.loads((tmp / "home" / ".claude" / "settings.json").read_text(encoding="utf-8"))
+check(len(cs["hooks"]["SessionStart"]) == 2, "hooks not duplicated on reconnect")
+check("contextmcp:start" in (tmp / "home" / ".claude" / "CLAUDE.md").read_text(encoding="utf-8"), "bootstrap in CLAUDE.md")
+out = run("hook", "session-start", "--source", "compact").stdout
+check("just compacted" in out and "## Index" in out, "hook prints reload note + index")
 for app in ["cursor", "vscode", "grok"]:
     check(run("connect", "--app", app).returncode == 0, f"connect {app}")
-cursor = json.loads((tmp / "home" / ".cursor" / "mcp.json").read_text())
+cursor = json.loads((tmp / "home" / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
 check(cursor["mcpServers"]["context"]["args"][:3] == ["serve", "--client", "cursor"], "cursor entry written")
-grok = (tmp / "home" / ".grok" / "config.toml").read_text()
+grok = (tmp / "home" / ".grok" / "config.toml").read_text(encoding="utf-8")
 check("[mcp_servers.context]" in grok, "grok entry written")
 check(run("connect", "--app", "cursor").returncode == 0 and
-      json.loads((tmp / "home" / ".cursor" / "mcp.json").read_text())["mcpServers"]["context"] is not None, "reconnect is idempotent")
+      json.loads((tmp / "home" / ".cursor" / "mcp.json").read_text(encoding="utf-8"))["mcpServers"]["context"] is not None, "reconnect is idempotent")
 
 print("mcp: read")
 c = Client([installed, "serve", "--client", "claude-code"])
@@ -73,11 +94,22 @@ text, err = c.call("save", scope="Pawsecure/Apps/Scout", kind="fact", text="DB e
 check("Already saved" in text, "duplicate detected")
 text, err = c.call("save", scope="Pawsecure/Apps", kind="fact", text="x")
 check(err and "not an existing scope" in text, "grouping folder is not a scope")
-text, err = c.call("save", scope="Pawsecure/Apps/Scout", kind="decision", text="Use Vue for new frontends")
+text, err = c.call("save", scope="Pawsecure/Apps/Scout", kind="decision", text="Scout frontend: Vue")
 check("Not saved" in text, "decision refused without approval")
-text, err = c.call("save", scope="Pawsecure/Apps/Scout", kind="decision", text="Use Vue for new frontends",
-                   rationale="Standardize tooling", alternatives="React, Blazor", userApproved=True)
-check(not err and "decision added" in text, "decision saved with approval")
+text, err = c.call("save", scope="Pawsecure/Apps/Scout", kind="rule", text="No inline SQL")
+check("Not saved" in text, "rule refused without approval")
+text, err = c.call("save", scope="Pawsecure/Apps/Scout", kind="decision", text="Scout frontend: Vue",
+                   why="not React/Blazor; standardize tooling", userApproved=True)
+check(not err and "added" in text and "Note:" not in text, "decision saved with approval")
+scout = (ROOT / "Pawsecure" / "Apps" / "Scout" / "scope.md").read_text(encoding="utf-8")
+check("- [decision] Scout frontend: Vue — not React/Blazor; standardize tooling" in scout, "one-line entry format")
+check("- [fact] DB entities generated by EF Core Power Tools" in scout, "fact tagged")
+text, err = c.call("save", scope="Pawsecure/Apps/Scout", kind="decision", text="Scout frontend: Svelte",
+                   why="smaller bundles", replaces="Scout frontend: Vue", userApproved=True)
+check(not err and "replaced" in text, "replace by text without the why")
+long = "Sponsor portal exports: CSV only, generated nightly at 2am Eastern into the sponsors container, retained 90 days, then purged by the storage account lifecycle management policy"
+text, err = c.call("save", scope="Pawsecure/Apps/Scout", kind="fact", text=long)
+check(not err and "Saved" in text and "Note:" in text, "long entry saves with a note")
 text, err = c.call("save", scope="Me", kind="preference", text="SQL keywords lowercase, camelCase object names")
 check(not err and "Me/preferences.md" in text, "preference goes to Me/preferences.md")
 text, err = c.call("save", scope="Me", kind="fact", file="vehicles", text="2014 Yamaha G29 golf cart")
@@ -85,11 +117,11 @@ check(err and "description" in text, "new file requires description")
 c.call("save", scope="Me", kind="fact", file="vehicles", text="2014 Yamaha G29 golf cart", description="Vehicles — golf cart, boat")
 text, err = c.call("save", scope="Me", kind="fact", file="vehicles", text="2014 Yamaha G29 Drive golf cart, 48V", replaces="2014 Yamaha G29 golf cart")
 check(not err and "replaced" in text, "replace line")
-check("48V" in (ROOT / "Me" / "vehicles.md").read_text(), "replacement written")
+check("48V" in (ROOT / "Me" / "vehicles.md").read_text(encoding="utf-8"), "replacement written")
 text, err = c.call("save", scope="Pawsecure", kind="variable", key="companyShare", text="F:/Share")
 check(not err, "save variable")
-check("Vehicles — golf cart, boat" in (ROOT / "CONTEXT.md").read_text(), "CONTEXT.md reindexed")
-check("SQL keywords lowercase" in c.call("get_context")[0], "preferences in get_context")
+check("Vehicles — golf cart, boat" in (ROOT / "CONTEXT.md").read_text(encoding="utf-8"), "CONTEXT.md reindexed")
+check("[preference] SQL keywords lowercase" in c.call("get_context")[0], "preferences in get_context")
 log = git("log", "--format=%an", cwd=ROOT).stdout.split()
 check("claude-code" in log, "commits authored by the app")
 check(git("log", "origin/main", "-1", "--format=%s", cwd=ROOT).returncode == 0 and
@@ -130,7 +162,7 @@ def worker(name, n):
     w.close()
 threads = [threading.Thread(target=worker, args=(f"agent{k}", 8)) for k in range(3)]
 [t.start() for t in threads]; [t.join() for t in threads]
-body = (ROOT / "Pawsecure" / "scope.md").read_text()
+body = (ROOT / "Pawsecure" / "scope.md").read_text(encoding="utf-8")
 check(all(f"agent{k} fact {i}" in body for k in range(3) for i in range(8)), "24 concurrent saves, none lost")
 check(git("status", "--porcelain", cwd=ROOT).stdout.strip() == "", "working tree clean after concurrent saves")
 
@@ -138,12 +170,12 @@ print("remote: union merge")
 clone = tmp / "clone"
 git("clone", "-q", str(remote), str(clone), cwd=tmp)
 f = clone / "Pawsecure" / "scope.md"
-f.write_text(f.read_text() + "- added on remote machine\n")
+f.write_text(f.read_text(encoding="utf-8") + "- added on remote machine\n")
 git("commit", "-qam", "remote add", cwd=clone); git("push", "-q", cwd=clone)
 c4 = Client([installed, "serve", "--client", "local"])
 text, err = c4.call("save", scope="Pawsecure", kind="fact", text="added locally at the same time")
 c4.close()
-body = (ROOT / "Pawsecure" / "scope.md").read_text()
+body = (ROOT / "Pawsecure" / "scope.md").read_text(encoding="utf-8")
 check("added on remote machine" in body and "added locally at the same time" in body, "both concurrent edits kept")
 check("<<<<<<<" not in body, "no conflict markers")
 
@@ -155,7 +187,7 @@ if shutil.which("keepassxc-cli"):
     subprocess.run(["keepassxc-cli", "add", "--no-password", "-k", str(key), "-p", "--notes", "Sponsors DB", str(vault), "Scout/sponsors-sql-conn"],
                    input="Server=x;Password=hunter2\n", capture_output=True, text=True)
     (ROOT / "Pawsecure" / "variables.local.md").write_text(
-        (ROOT / "Pawsecure" / "variables.local.md").read_text() + f"vault: {vault.as_posix()}\nvaultKeyFile: {key.as_posix()}\n")
+        (ROOT / "Pawsecure" / "variables.local.md").read_text(encoding="utf-8") + f"vault: {vault.as_posix()}\nvaultKeyFile: {key.as_posix()}\n")
     c5 = Client([installed, "serve", "--client", "s"])
     text, err = c5.call("list_secrets", scope="Pawsecure/Apps/Scout")
     check(not err and "Scout/sponsors-sql-conn" in text and "hunter2" not in text, "list_secrets: names only")
@@ -167,11 +199,12 @@ else:
 
 print("export + uninstall")
 check(Path(run("export").stdout.strip()).exists(), "export prints EXPORT.md path")
-exp = (ROOT / "EXPORT.md").read_text()
+exp = (ROOT / "EXPORT.md").read_text(encoding="utf-8")
 check("48V" in exp and "secret thing" not in exp, "EXPORT.md has content, no private files")
 r = run("uninstall")
 check(r.returncode == 0 and not (tmp / "cfg" / "config.json").exists(), "uninstall removes config")
-check("context" not in json.loads((tmp / "home" / ".cursor" / "mcp.json").read_text()).get("mcpServers", {}), "uninstall removes app entries")
+check("context" not in json.loads((tmp / "home" / ".cursor" / "mcp.json").read_text(encoding="utf-8")).get("mcpServers", {}), "uninstall removes app entries")
+check(json.loads((tmp / "home" / ".claude" / "settings.json").read_text(encoding="utf-8"))["hooks"]["SessionStart"] == [], "uninstall removes hooks")
 check((ROOT / "Me" / "vehicles.md").exists(), "uninstall leaves context files")
 
 shutil.rmtree(tmp, ignore_errors=True)

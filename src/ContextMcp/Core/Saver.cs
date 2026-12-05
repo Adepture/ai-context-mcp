@@ -5,10 +5,12 @@ namespace ContextMcp.Core;
 public sealed record SaveRequest
 {
     public string Scope { get; init; } = "";
-    /// <summary>fact | preference | decision | variable</summary>
+    /// <summary>decision | rule | fact | preference | variable</summary>
     public string Kind { get; init; } = "fact";
-    /// <summary>The fact text, decision title, or variable value. Empty with Replaces = remove.</summary>
+    /// <summary>One line: the decision, rule, fact or preference (or a variable's value). Empty with Replaces = remove.</summary>
     public string Text { get; init; } = "";
+    /// <summary>Optional short reason / rejected alternatives, appended after " — ".</summary>
+    public string? Why { get; init; }
     /// <summary>Topic file name inside the scope (e.g. "vehicles"). Default: the scope file.</summary>
     public string? File { get; init; }
     /// <summary>Required when creating a new file.</summary>
@@ -16,9 +18,6 @@ public sealed record SaveRequest
     /// <summary>Existing line text (or decision title / variable key) to replace.</summary>
     public string? Replaces { get; init; }
     public string? Key { get; init; }
-    public string? Rationale { get; init; }
-    public string? Alternatives { get; init; }
-    public string Status { get; init; } = "approved";
 }
 
 public sealed record SaveResult(bool Ok, string Message, string? Path = null);
@@ -26,6 +25,11 @@ public sealed record SaveResult(bool Ok, string Message, string? Path = null);
 /// <summary>Safe writes: lock, pull, edit, atomic write, reindex, commit, push.</summary>
 public sealed class Saver(ContextStore store, string client)
 {
+    public static readonly string[] Kinds = ["decision", "rule", "fact", "preference", "variable"];
+
+    /// <summary>Entries longer than this still save; the result just includes a note.</summary>
+    public const int SoftLimit = 150;
+
     private readonly ContextStore _store = store;
     private readonly string _client = client;
 
@@ -33,8 +37,8 @@ public sealed class Saver(ContextStore store, string client)
     {
         var scope = ContextStore.NormalizeScope(req.Scope);
         var kind = (req.Kind ?? "fact").Trim().ToLowerInvariant();
-        if (kind is not ("fact" or "preference" or "decision" or "variable"))
-            return new(false, $"Unknown kind '{req.Kind}'. Use fact, preference, decision or variable.");
+        if (!Kinds.Contains(kind))
+            return new(false, $"Unknown kind '{req.Kind}'. Use {string.Join(", ", Kinds)}.");
 
         if (kind == "preference" && scope.Length == 0) scope = "Me";
 
@@ -85,12 +89,7 @@ public sealed class Saver(ContextStore store, string client)
         }
 
         // ---- edit ----
-        var edit = kind switch
-        {
-            "decision" => EditDecision(doc, req),
-            "variable" => EditVariable(doc, req),
-            _ => EditLine(doc, req),
-        };
+        var edit = kind == "variable" ? EditVariable(doc, req) : EditLine(doc, req, kind);
         if (!edit.Ok) return new(false, edit.Message, rel);
         if (edit.Message == "unchanged") return new(true, "Already saved; nothing changed.", rel);
 
@@ -103,67 +102,68 @@ public sealed class Saver(ContextStore store, string client)
         var push = commit.Ok ? git.Push() : (false, "skipped");
 
         var msg = new StringBuilder($"Saved to {rel} ({edit.Message}).");
+        var length = (req.Text ?? "").Trim().Length + (string.IsNullOrWhiteSpace(req.Why) ? 0 : req.Why.Trim().Length + 3);
+        if (kind != "variable" && length > SoftLimit)
+            msg.Append($" Note: {length} characters. Saved anyway; keep entries short when you can.");
         if (!pull.Ok) msg.Append(" Warning: ").Append(pull.Message);
         if (!commit.Ok) msg.Append(" Warning: ").Append(commit.Message);
         else if (!push.Item1) msg.Append(" Warning: ").Append(push.Item2);
         return new(true, msg.ToString(), rel);
     }
 
-    private static (bool Ok, string Message) EditLine(MdDoc doc, SaveRequest req)
+    /// <summary>Format: "- [kind] text — why". Matching for replace/duplicates ignores the "- [kind] " prefix.</summary>
+    public static string FormatEntry(string kind, string text, string? why)
+    {
+        text = Clean(text);
+        var line = $"- [{kind}] {text}";
+        if (!string.IsNullOrWhiteSpace(why)) line += " — " + why.Trim().Replace('\n', ' ');
+        return line;
+    }
+
+    private static (bool Ok, string Message) EditLine(MdDoc doc, SaveRequest req, string kind)
     {
         var lines = doc.Body.Split('\n').ToList();
-        var text = (req.Text ?? "").Trim();
-        if (text.StartsWith("- ")) text = text[2..].Trim();
-        if (text.Contains('\n')) return (false, "Save one fact per call (no line breaks).");
+        var text = Clean(req.Text ?? "");
+        if (text.Contains('\n')) return (false, "Save one entry per call, on one line.");
 
         if (!string.IsNullOrWhiteSpace(req.Replaces))
         {
             var target = Clean(req.Replaces);
-            var idx = lines.FindIndex(l => Clean(l).Equals(target, StringComparison.Ordinal));
-            if (idx < 0) idx = lines.FindIndex(l => Clean(l).Equals(target, StringComparison.OrdinalIgnoreCase));
+            var idx = FindLine(lines, target);
             if (idx < 0) return (false, $"Line to replace not found: \"{req.Replaces}\". The file may have changed; read it again.");
             if (text.Length == 0) { lines.RemoveAt(idx); doc.Body = string.Join('\n', lines); return (true, "removed"); }
-            lines[idx] = "- " + text;
+            lines[idx] = FormatEntry(kind, text, req.Why);
             doc.Body = string.Join('\n', lines);
             return (true, "replaced");
         }
 
         if (text.Length == 0) return (false, "Nothing to save.");
-        if (lines.Any(l => Clean(l).Equals(text, StringComparison.OrdinalIgnoreCase))) return (true, "unchanged");
+        var entry = FormatEntry(kind, text, req.Why);
+        if (lines.Any(l => Clean(l).Equals(Clean(entry), StringComparison.OrdinalIgnoreCase))) return (true, "unchanged");
 
-        doc.Body = AppendLine(doc.Body, "- " + text);
+        doc.Body = AppendLine(doc.Body, entry);
         return (true, "added");
     }
 
-    private (bool Ok, string Message) EditDecision(MdDoc doc, SaveRequest req)
+    /// <summary>Find a line by full text, by text without its why, or by the start of its text.</summary>
+    private static int FindLine(List<string> lines, string target)
     {
-        var title = (req.Text ?? "").Trim();
-        if (title.Length == 0) return (false, "A decision needs a title (text).");
-
-        var block = new StringBuilder($"## Decision: {title}\n- status: {req.Status}\n");
-        if (!string.IsNullOrWhiteSpace(req.Rationale)) block.Append("- rationale: ").Append(req.Rationale.Trim()).Append('\n');
-        if (!string.IsNullOrWhiteSpace(req.Alternatives)) block.Append("- alternatives: ").Append(req.Alternatives.Trim()).Append('\n');
-        block.Append("- source: ").Append(_client).Append(", approved by user").Append('\n');
-        block.Append("- date: ").Append(DateTime.Now.ToString("yyyy-MM-dd")).Append('\n');
-
-        var lines = doc.Body.Split('\n').ToList();
-        var find = string.IsNullOrWhiteSpace(req.Replaces) ? title : req.Replaces.Trim();
-        var start = lines.FindIndex(l => l.Trim().Equals("## Decision: " + find, StringComparison.OrdinalIgnoreCase));
-        if (start >= 0)
+        int Find(Func<string, bool> match) => lines.FindIndex(l => l.TrimStart().StartsWith("- ") && match(Clean(l)));
+        var i = Find(c => c.Equals(target, StringComparison.OrdinalIgnoreCase));
+        if (i < 0) i = Find(c => WithoutWhy(c).Equals(target, StringComparison.OrdinalIgnoreCase));
+        if (i < 0 && target.Length >= 12)
         {
-            var end = start + 1;
-            while (end < lines.Count && !lines[end].StartsWith("## ")) end++;
-            while (end > start + 1 && lines[end - 1].Trim().Length == 0) end--;
-            lines.RemoveRange(start, end - start);
-            lines.Insert(start, block.ToString().TrimEnd('\n'));
-            doc.Body = string.Join('\n', lines);
-            return (true, "decision updated");
+            var hits = lines.Select((l, n) => (l, n)).Where(x => x.l.TrimStart().StartsWith("- ")
+                && Clean(x.l).StartsWith(target, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (hits.Count == 1) i = hits[0].n;
         }
-        if (!string.IsNullOrWhiteSpace(req.Replaces)) return (false, $"Decision \"{req.Replaces}\" not found.");
+        return i;
+    }
 
-        var body = doc.Body.TrimEnd('\n');
-        doc.Body = (body.Length > 0 ? body + "\n\n" : "") + block;
-        return (true, "decision added");
+    private static string WithoutWhy(string cleaned)
+    {
+        var i = cleaned.IndexOf(" — ", StringComparison.Ordinal);
+        return i < 0 ? cleaned : cleaned[..i];
     }
 
     private static (bool Ok, string Message) EditVariable(MdDoc doc, SaveRequest req)
@@ -196,10 +196,16 @@ public sealed class Saver(ContextStore store, string client)
         return (trimmed.Length > 0 ? trimmed + "\n" : "") + line + "\n";
     }
 
-    private static string Clean(string line)
+    /// <summary>Strip leading "- " and a "[kind] " tag.</summary>
+    public static string Clean(string line)
     {
         var t = line.Trim();
         if (t.StartsWith("- ")) t = t[2..].Trim();
+        if (t.StartsWith('['))
+        {
+            var close = t.IndexOf("] ", StringComparison.Ordinal);
+            if (close > 1 && close < 16 && t[1..close].All(char.IsLetter)) t = t[(close + 2)..].Trim();
+        }
         return t;
     }
 

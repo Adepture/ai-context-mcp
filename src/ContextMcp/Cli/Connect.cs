@@ -107,6 +107,7 @@ public static class Connect
 
         if (Proc.Exists("claude")) Proc.Run("claude", ["mcp", "remove", ServerName, "--scope", "user"]);
         RemoveBlock(Path.Combine(Os.Home, ".claude", "CLAUDE.md"), BlockStart, BlockEnd);
+        RemoveClaudeHooks();
         RemoveBlock(Path.Combine(Os.Home, ".grok", "config.toml"), TomlStart, TomlEnd);
     }
 
@@ -148,17 +149,93 @@ public static class Connect
 
     private static string ClaudeCode(string bin, List<string> args)
     {
+        // hooks and instructions first, so they're in place even if the CLI step fails
+        var claudeMd = Path.Combine(Os.Home, ".claude", "CLAUDE.md");
+        UpsertBlock(claudeMd, BlockStart, BlockEnd, Bootstrap());
+        var settings = InstallClaudeHooks(bin);
+
         if (!Proc.Exists("claude"))
-            throw new InvalidOperationException("The `claude` CLI wasn't found. Install Claude Code first, or run: claude mcp add --scope user context -- \""
+            throw new InvalidOperationException($"Wrote the bootstrap prompt to {claudeMd} and session hooks to {settings}, but the `claude` CLI " +
+                "wasn't found to register the MCP server. Install Claude Code, then run: claude mcp add --scope user context -- \""
                 + bin + "\" " + string.Join(' ', args));
 
         Proc.Run("claude", ["mcp", "remove", ServerName, "--scope", "user"]);
         var r = Proc.Run("claude", ["mcp", "add", "--scope", "user", ServerName, "--", bin, .. args]);
         if (!r.Ok) throw new InvalidOperationException("claude mcp add failed: " + (r.StdErr + r.StdOut).Trim());
 
-        var claudeMd = Path.Combine(Os.Home, ".claude", "CLAUDE.md");
-        UpsertBlock(claudeMd, BlockStart, BlockEnd, Bootstrap());
-        return $"Added \"{ServerName}\" to Claude Code (user scope) and wrote the bootstrap prompt to {claudeMd}";
+        return $"Added \"{ServerName}\" to Claude Code (user scope), wrote the bootstrap prompt to {claudeMd}, " +
+               $"and added session-start hooks (startup + after compaction) to {settings}";
+    }
+
+    private static string ClaudeSettings() => Path.Combine(Os.Home, ".claude", "settings.json");
+
+    /// <summary>
+    /// Claude Code SessionStart hooks: on startup and right after compaction, print the context index so saved
+    /// decisions are back in front of the model. Existing hooks are kept; ours are replaced, never duplicated.
+    /// </summary>
+    private static string InstallClaudeHooks(string bin)
+    {
+        var path = ClaudeSettings();
+        JsonObject root;
+        if (File.Exists(path))
+        {
+            Backup(path);
+            var text = File.ReadAllText(path);
+            root = text.Trim().Length == 0 ? new JsonObject() : JsonNode.Parse(text, documentOptions: ReadOpts)?.AsObject() ?? new JsonObject();
+        }
+        else root = new JsonObject();
+
+        if (root["hooks"] is not JsonObject hooks) { hooks = new JsonObject(); root["hooks"] = hooks; }
+        if (hooks["SessionStart"] is not JsonArray start) { start = new JsonArray(); hooks["SessionStart"] = start; }
+        RemoveOurHooks(start);
+
+        var exe = bin.Replace('\\', '/');
+        foreach (var source in new[] { "startup", "compact" })
+        {
+            start.Add((JsonNode)new JsonObject
+            {
+                ["matcher"] = source,
+                ["hooks"] = new JsonArray((JsonNode)new JsonObject
+                {
+                    ["type"] = "command",
+                    ["command"] = $"\"{exe}\" hook session-start --source {source}",
+                }),
+            });
+        }
+        FileUtil.WriteAtomic(path, root.ToJsonString(Json.Pretty));
+        return path;
+    }
+
+    private static bool RemoveOurHooks(JsonArray start)
+    {
+        var removed = false;
+        for (var i = start.Count - 1; i >= 0; i--)
+        {
+            var cmds = (start[i]?["hooks"] as JsonArray)?.Select(h => h?["command"]?.ToString() ?? "") ?? [];
+            if (cmds.Any(c => c.Contains("contextmcp", StringComparison.OrdinalIgnoreCase) && c.Contains("hook session-start")))
+            {
+                start.RemoveAt(i);
+                removed = true;
+            }
+        }
+        return removed;
+    }
+
+    private static void RemoveClaudeHooks()
+    {
+        var path = ClaudeSettings();
+        if (!File.Exists(path)) return;
+        try
+        {
+            var root = JsonNode.Parse(File.ReadAllText(path), documentOptions: ReadOpts)?.AsObject();
+            if (root?["hooks"]?["SessionStart"] is JsonArray start && RemoveOurHooks(start))
+            {
+                Backup(path);
+                FileUtil.WriteAtomic(path, root.ToJsonString(Json.Pretty));
+                Console.WriteLine($"Removed hooks from {path}");
+            }
+        }
+        catch (Exception ex) { Console.Error.WriteLine($"Skipped {path}: {ex.Message}"); }
     }
 
     private static string Grok(string bin, List<string> args)

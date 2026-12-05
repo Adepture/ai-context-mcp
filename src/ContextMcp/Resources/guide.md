@@ -61,7 +61,8 @@ For any other app, run `contextmcp connect --print` and add the printed server e
 that app's MCP settings by hand, or with the user's help.
 
 Then install the bootstrap prompt. `contextmcp bootstrap` prints it.
-- **Claude Code:** `connect` already wrote it to the user-level `CLAUDE.md`.
+- **Claude Code:** `connect` already wrote it to the user-level `CLAUDE.md`, and added
+  session-start hooks that reload the context on startup and right after compaction.
 - **Other apps:** put it in the app's global instructions. If that's a settings screen,
   copy the text to the clipboard and tell the user exactly where to paste it.
 
@@ -102,8 +103,9 @@ user the proposed files before writing them, then run `contextmcp reindex` and c
 
 1. Restart each connected app.
 2. Ask each one *"What do you know about me?"* It should call `get_context` and answer from `Me/`.
-3. Say *"We've decided my test fact is 42. Save it."* The app should ask for approval,
-   then save. `git log -1` should show a commit authored by that app. Then remove the line.
+3. Say *"We've decided my test value is 42."* The app should ask for approval, then save
+   one line like `- [decision] Test value: 42`. `git log -1` should show a commit authored
+   by that app. Then ask it to remove the entry.
 4. If a vault exists, ask *"What secrets exist for <Scope>?"* It should return names and descriptions only.
 
 Report the results to the user.

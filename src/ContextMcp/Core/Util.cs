@@ -56,7 +56,9 @@ public static class Proc
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            RedirectStandardInput = stdin != null,
+            // Always redirect stdin: otherwise the child inherits the MCP server's stdin pipe and, on
+            // Windows, can block on it or swallow protocol bytes.
+            RedirectStandardInput = true,
             UseShellExecute = false,
             CreateNoWindow = true,
             StandardOutputEncoding = Encoding.UTF8,
@@ -73,7 +75,8 @@ public static class Proc
 
         using (p)
         {
-            if (stdin != null) { p.StandardInput.Write(stdin); p.StandardInput.Close(); }
+            if (stdin != null) p.StandardInput.Write(stdin);
+            p.StandardInput.Close();
             var outTask = p.StandardOutput.ReadToEndAsync();
             var errTask = p.StandardError.ReadToEndAsync();
             if (!p.WaitForExit(timeoutMs))

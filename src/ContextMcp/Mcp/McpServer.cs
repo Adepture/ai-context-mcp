@@ -106,11 +106,13 @@ public sealed class McpServer
             ["capabilities"] = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = false } },
             ["serverInfo"] = new JsonObject { ["name"] = "contextmcp", ["version"] = Cli.Setup.Version },
             ["instructions"] =
-                "The user's shared context store. Call get_context at the start of every session (with a scope when working in a " +
-                "specific business or project). Follow the user's preferences. Read indexed files when a topic comes up. Save " +
-                "rarely: only finalized decisions and confirmed facts, to the narrowest scope. Ask before saving decisions or " +
-                "rules and before reading private files. Tell the user when a new fact contradicts a saved one. Never repeat " +
-                "secret values in replies or write them into code or context files.",
+                "The user's shared context store: a short log of settled decisions, rules and facts that survives session " +
+                "compaction and is shared across AI apps. Call get_context at the start of every session and after the " +
+                "conversation is compacted (with a scope when working in a specific business or project); saved entries outrank " +
+                "any summary. The moment the user settles something, save it as ONE short line (kind decision/rule/fact/preference, " +
+                "optional short why) to the narrowest scope; don't wait for the end of the session. Never save discussion, options " +
+                "or progress. Ask before saving decisions or rules and before reading private files. Tell the user when a new entry " +
+                "contradicts a saved one. Never repeat secret values in replies or write them into code or context files.",
         };
     }
 
@@ -200,15 +202,15 @@ public sealed class McpServer
             Description = Str(a, "description"),
             Replaces = Str(a, "replaces"),
             Key = Str(a, "key"),
-            Rationale = Str(a, "rationale"),
-            Alternatives = Str(a, "alternatives"),
+            Why = Str(a, "why"),
         };
 
-        if (req.Kind.Equals("decision", StringComparison.OrdinalIgnoreCase))
+        var kind = req.Kind.Trim().ToLowerInvariant();
+        if (kind is "decision" or "rule")
         {
-            var ok = await ConfirmAsync($"Save this decision to '{req.Scope}'?\n\n{req.Text}" +
-                (req.Rationale is { Length: > 0 } r ? $"\nRationale: {r}" : ""), Bool(a, "userApproved"));
-            if (!ok) return "Not saved. Decisions need the user's approval: ask them, then call save again with userApproved=true.";
+            var entry = Saver.FormatEntry(kind, req.Text, req.Why)[2..];
+            var ok = await ConfirmAsync($"Save to '{req.Scope}'?\n\n{entry}", Bool(a, "userApproved"));
+            if (!ok) return $"Not saved. A {kind} needs the user's approval: ask them, then call save again with userApproved=true.";
         }
 
         var result = _saver.Save(req);

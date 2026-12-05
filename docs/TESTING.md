@@ -14,6 +14,8 @@ It covers:
 - setup and second-install detection
 - `connect` for Cursor, VS Code and Grok
 - every MCP tool
+- one-line entries (`- [kind] text — why`), replace by text, the soft length note
+- Claude Code connect with a stand-in `claude` CLI, session hooks and hook output
 - duplicate, replace and remove
 - decision approval, with and without elicitation
 - private files and path traversal
@@ -38,7 +40,8 @@ On Linux (JIT build): all unit tests and all smoke tests pass, including KeePass
 - npm publishing with provenance, and the platform packages installing via `npx`. The local
   pack-and-install path is tested.
 - `connect --app claude-desktop` and `--app claude-code` against the real apps. Claude Code
-  goes through `claude mcp add`.
+  goes through `claude mcp add` (tested here with a stand-in CLI), and its SessionStart hooks
+  (`startup`, `compact`) should be checked by compacting a real session.
 - Elicitation prompts in real apps (the smoke test simulates the client side).
 - Windows file locking under heavy concurrency (atomic rename retries are in place).
 

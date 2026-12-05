@@ -72,6 +72,14 @@ try
     Check(!saver.Save(new SaveRequest { Scope = "Biz/_shared", Text = "x" }).Ok, "_shared rejected");
     Check(!saver.Save(new SaveRequest { Scope = "Biz", File = "../evil", Text = "x", Description = "d" }).Ok, "file traversal rejected");
     Check(saver.Save(new SaveRequest { Scope = "Biz", Replaces = "new fact", Text = "" }).Message.Contains("removed"), "remove line");
+
+    Console.WriteLine("entries");
+    Check(Saver.FormatEntry("decision", "- Mako: Vue", " not React ") == "- [decision] Mako: Vue — not React", "format entry");
+    Check(Saver.Clean("- [rule] No inline SQL") == "No inline SQL" && Saver.Clean("- [x y] keep") == "[x y] keep", "clean strips kind tag only");
+    Check(!saver.Save(new SaveRequest { Scope = "Biz", Kind = "opinion", Text = "x" }).Ok, "unknown kind rejected");
+    var longText = new string('a', 200);
+    var lr = saver.Save(new SaveRequest { Scope = "Biz", Text = longText });
+    Check(lr.Ok && lr.Message.Contains("Note:"), "over the soft limit still saves, with a note");
 }
 finally
 {

@@ -3,7 +3,7 @@ import json, subprocess, sys
 
 class Client:
     def __init__(self, cmd, elicit=None):
-        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1)
         self.id = 0
         self.elicit = elicit  # callable(params) -> result, or None for no elicitation support
         caps = {"elicitation": {}} if elicit else {}

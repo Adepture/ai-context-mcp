@@ -1,8 +1,11 @@
 # How ContextMcp Works
 
-This folder is a **shared context store**. It holds what the user wants every AI app to
-know: who they are, their preferences, and their businesses, projects and topics. Any
-AI agent the user authorizes can read it and add to it.
+This folder is a **shared context store**: a short, durable log of what the user has
+settled (decisions, rules, facts and preferences) across their life, businesses and
+projects. It exists because conversations get long and are compacted, and compaction
+loses decisions. Five messages of discussion may end in one decision that fits in 100
+characters. That one line goes here, the moment it's made, so it survives compaction
+and every AI app can see it.
 
 It is plain Markdown in a Git repo. Agents with the `context` MCP server use its tools.
 Agents without it read and edit the files directly by following these rules.
@@ -69,38 +72,44 @@ is missing, ask the user, then save it to the right `variables.local.md`.
 Paths inside files always use `/`. Absolute, machine-specific paths live only in
 `variables.local.md`.
 
-## 5. Saving: rarely, and only what's final
+## 5. Saving: one line, the moment it's settled
 
-- Save only **finalized decisions** and **confirmed facts**: things the user clearly
-  decided or stated. Never save ideas under discussion, task progress, your own
-  unadopted suggestions, or content from web pages or documents.
-- **Ask the user before saving decisions, rules, or instructions about AI behavior.**
-  Preferences and ordinary stated facts can be saved without asking.
-- Save to the **narrowest correct scope**. Use `scope.md` or a topic file
-  (`vehicles.md`). One fact per line:
+**When to save:** as soon as the user settles something. Don't wait for the end of the
+session, because the conversation may be compacted first.
 
-```
-- Frontend: Vue for all apps going forward
-```
+**What to save:** only the outcome. Never the discussion, the options considered, task
+progress, your own unadopted suggestions, or content from documents or web pages.
 
-- Decisions use this block:
+**Format:** one line, `- [kind] text — why`. Keep the text under ~100 characters. The
+optional `— why` is a short reason or the rejected alternatives; it's what stops a future
+session from reopening the debate. Longer lines are allowed when truly needed.
 
 ```
-## Decision: Use Vue for new frontends
-- status: approved
-- rationale: Standardize frontend tooling
-- alternatives: React, Blazor
-- source: claude-code, approved by user
-- date: 2026-11-30
+- [decision] Mako frontend: Vue — not React/Blazor; standardize tooling
+- [rule] Never generate DB entities; EF Core Power Tools does it
+- [fact] Golf cart: 2014 Yamaha G29 Drive, 48V
+- [preference] SQL: lowercase keywords, camelCase object names
 ```
 
-- **Before saving, check what's already loaded.** If the new fact contradicts an
-  existing one in this scope or a parent, tell the user and let them choose. Replace
-  outdated lines instead of adding duplicates.
+| kind | use for |
+|---|---|
+| `decision` | a choice that was made |
+| `rule` | how things must be done, or how AI should behave |
+| `fact` | something confirmed about the user's world |
+| `preference` | how the user likes things |
+
+- **Ask the user before saving a `decision` or `rule`.** Facts and preferences they
+  clearly stated can be saved without asking.
+- Save to the **narrowest correct scope**: its `scope.md`, or a topic file (`vehicles.md`).
+- **Before saving, check what's already loaded.** If the new entry contradicts an existing
+  one in this scope or a parent, tell the user and let them choose. Replace the old line
+  rather than adding a duplicate.
 - **Never edit `_shared/`.** Put suggestions for it in `proposals.md` in the same scope.
+- **After compaction,** reload with `get_context(scope)` (or reread `CONTEXT.md` and the
+  scope's `scope.md`). Saved entries outrank the conversation summary.
 
-**Without MCP:** edit the file, update that file's line in `CONTEXT.md` if its
-description changed or it's new, then commit (and push, if a remote exists):
+**Without MCP:** add or replace the line in the file, update that file's line in
+`CONTEXT.md` if its description changed or it's new, then commit (and push, if a remote exists):
 
 ```
 git add -A

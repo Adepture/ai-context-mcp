@@ -2,9 +2,13 @@
 
 ## What it is
 
-ContextMcp is **one shared context store for every AI app you use.** It holds what you want
-every model to know: who you are, your preferences, and your businesses, projects and topics.
-Any agent you authorize reads it at the start of a session and saves finalized decisions back.
+ContextMcp is **a durable log of what the user has settled**, shared by every AI app they use.
+
+Long conversations get compacted, and compaction loses decisions: five messages of discussion
+can end in one decision that fits in 100 characters, and the summary may blur or drop it.
+ContextMcp saves that one line the moment it's made, outside the conversation, so it survives
+compaction and every app sees it. The same store holds the user's preferences, rules and facts
+about their life, businesses and projects.
 
 It only shares context. It doesn't restrict what an AI app can do, and it doesn't manage
 sessions; the apps handle those.
@@ -45,13 +49,17 @@ sessions; the apps handle those.
   They're kept out of Git by default (a setup choice).
 - **Variables:** `key: value` in `variables.local.md` (deeper overrides) and
   `_shared/variables.md`. Text references `{key}`; missing values are asked for and saved.
-- **Decisions:** a `## Decision:` block with status, rationale, alternatives, source and date.
-  Facts are one line each.
+- **Entries:** one line each, `- [kind] text — why`, where kind is decision, rule, fact or
+  preference. Keep the text under ~100 characters; the optional short "why" holds the reason or
+  rejected alternatives. Longer entries save with a note. Short plain English, not abbreviations:
+  models read it most reliably and people can check it.
 
 ## Rules for agents (summary of HOW-IT-WORKS.md)
 
 - Read `CONTEXT.md` (or call `get_context`) at session start. Follow preferences.
-- Save rarely: only finalized decisions and confirmed facts, to the narrowest existing scope.
+- Save the moment something is settled, as one line, to the narrowest existing scope. Never
+  save discussion, options or progress.
+- Reload after compaction; saved entries outrank the summary.
 - Ask before saving decisions or rules, and before reading private files.
 - Flag contradictions with saved facts and replace rather than duplicate.
 - Never edit `_shared` (use `proposals.md`). Never echo or store secret values.
@@ -64,7 +72,7 @@ A small Native AOT binary with no dependencies, speaking MCP over stdio. It open
 |---|---|
 | `get_context(scope?)` | resolved scope, chain, preferences, profile, merged context, index, missing variables |
 | `read(path, userGranted?)` | one file; private files need approval |
-| `save(scope, kind, text, …)` | fact, preference, decision or variable; exact scope required |
+| `save(scope, kind, text, why?, …)` | one-line decision, rule, fact or preference (or a variable); exact scope required |
 | `list_secrets(scope)` | names and descriptions from the scope's vault |
 | `get_secret(scope, name)` | a secret's value |
 
@@ -72,7 +80,7 @@ A small Native AOT binary with no dependencies, speaking MCP over stdio. It open
 (temp file then rename), regenerate `CONTEXT.md`/`EXPORT.md`, commit authored as the app
 (`--client`), and push with rebase-and-retry.
 
-**Approval:** decisions and private reads use MCP elicitation (a prompt in the app's own UI)
+**Approval:** decisions, rules and private reads use MCP elicitation (a prompt in the app's own UI)
 when the app supports it. Otherwise the model asks in chat and passes `userApproved` /
 `userGranted`. If the user declines in an elicitation prompt, that wins over anything the model says.
 
@@ -107,6 +115,9 @@ values anywhere. Secrets aren't available to remote agents.
   detects the install and only connects.
 - `connect --app` merges the server into Claude Desktop, Claude Code, Cursor, VS Code or Grok
   config (with a backup). `--print` gives an entry for any other app.
+- For Claude Code, `connect` also adds SessionStart hooks (`startup` and `compact`) that run
+  `contextmcp hook session-start`. That puts the index back in front of the model at the start of
+  a session and right after compaction. Other apps rely on the bootstrap prompt's rule to reload.
 - `uninstall` removes the binary, config and app entries, and never touches the user's files.
 
 ## Not in this version

@@ -4,10 +4,17 @@
 > `npx @adepture/contextmcp guide`, `dnx Adepture.ContextMcp guide`, or a release binary)
 > and follow it.
 
-One context store for every AI app you use. Who you are, your preferences, and your
-businesses, projects and topics, kept as plain Markdown in Git. Every authorized agent
-reads it at the start of a session and saves finalized decisions back to it. Works on
-Windows, macOS and Linux. Free and open source.
+**Decisions shouldn't get lost when a conversation is compacted.** Five messages of
+discussion often end in one decision that fits in 100 characters. ContextMcp saves that
+line the moment it's made, as plain Markdown in Git, where every AI app you use can read
+it: Claude, Cursor, VS Code, Grok and more. Your preferences, rules and facts about your
+life, businesses and projects live there too. Works on Windows, macOS and Linux. Free and
+open source.
+
+```
+- [decision] Mako frontend: Vue — not React/Blazor; standardize tooling
+- [rule] Never generate DB entities; EF Core Power Tools does it
+```
 
 ## Install
 
@@ -53,6 +60,7 @@ follow, and [docs/DESIGN.md](docs/DESIGN.md) for the design.
 | `contextmcp setup ...` | Create a context store and install |
 | `contextmcp connect --app <name>` | Add the server to an AI app's config |
 | `contextmcp bootstrap` | Print the prompt for an app's global instructions |
+| `contextmcp hook session-start` | Context for an app's session-start hook (Claude Code: startup and after compaction) |
 | `contextmcp status` | Show the current install |
 | `contextmcp reindex` | Regenerate `CONTEXT.md` and `EXPORT.md` |
 | `contextmcp export` | Regenerate `EXPORT.md` and print its path |
